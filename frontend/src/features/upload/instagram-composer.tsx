@@ -95,7 +95,7 @@ export function InstagramComposer() {
       <PageHeader
         eyebrow="Instagram"
         title="Show the post. We’ll read the first glance."
-        description="Upload one photo or a carousel (up to 10). AI reads every slide, then rewrites caption, CTA, and hashtags — never the photos."
+        description="Upload one photo or a carousel (up to 10). AI reviews every slide for craft and cohesion, then rewrites caption, CTA, and hashtags — never the photos."
       />
       <div className="grid gap-8 lg:grid-cols-2">
         <div className="space-y-3">

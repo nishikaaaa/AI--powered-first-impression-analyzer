@@ -22,6 +22,19 @@ export const instagramImageRegionSchema = z.object({
   position: instagramRegionPositionSchema,
 });
 
+export const instagramOverlayDensitySchema = z.enum(["none", "light", "heavy", "unknown"]);
+export const instagramSubjectScaleSchema = z.enum(["small", "fills", "cropped", "unknown"]);
+export const instagramRelationKindSchema = z.enum(["same", "related", "different", "unknown"]);
+export const instagramSequenceTypeSchema = z.enum([
+  "single",
+  "same_subject",
+  "story",
+  "before_after",
+  "grid",
+  "mixed",
+  "unknown",
+]);
+
 export const instagramMediaItemSchema = z.object({
   mediaItemId: z.string().min(1),
   mediaType: z.literal("image"),
@@ -29,6 +42,10 @@ export const instagramMediaItemSchema = z.object({
   orientation: z.enum(["portrait", "landscape", "square"]).optional(),
   aspectHint: z.string().min(1).optional(),
   visualStyle: z.string().min(1).optional(),
+  lighting: z.string().min(1).optional(),
+  colorPalette: z.array(z.string().min(1)).optional(),
+  overlayDensity: instagramOverlayDensitySchema.optional(),
+  subjectScale: instagramSubjectScaleSchema.optional(),
   regions: z.array(instagramImageRegionSchema).min(1),
 });
 
@@ -56,12 +73,22 @@ export const instagramHashtagSchema = z.object({
   tag: z.string().min(1),
 });
 
+export const instagramCarouselRelationSchema = z.object({
+  sequenceType: instagramSequenceTypeSchema,
+  paletteRelation: instagramRelationKindSchema,
+  lightingRelation: instagramRelationKindSchema,
+  styleRelation: instagramRelationKindSchema,
+  firstSlideDistinct: z.boolean().optional(),
+  notes: z.string().min(1).optional(),
+});
+
 export const instagramCompositionSchema = z.object({
   sectionId: z.string().min(1),
   layout: z.string().min(1).optional(),
   lighting: z.string().min(1).optional(),
   colorPalette: z.array(z.string().min(1)),
   focalPointRegionId: z.string().min(1).optional(),
+  carouselRelation: instagramCarouselRelationSchema.optional(),
 });
 
 export const instagramBrandingSchema = z.object({

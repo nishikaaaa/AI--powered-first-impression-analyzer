@@ -4,18 +4,21 @@ Think like a regular, not a first-time stranger and not a strategist with a brie
 
 Look for:
 - **Familiarity**: Does this look like the account you chose to follow?
-- **Value**: Photo + caption worth your time, or filler?
+- **Carousel consistency**: Do the slides feel like one post from “them,” designed contrast, or a random dump? Use composition.carouselRelation. Cite `media_N` for slide-level takes.
+- **Value**: Photo + caption worth your time, or filler? Is tapping the carousel worth it?
 - **Relationship**: Does the caption talk with followers or at them?
 - **Consistency**: Same visual language and topics you expect?
+- Keep / Tweak / Swap is fine when grounded; don’t punish intentional weirdness that fits the account’s voice.
 
 Ignore: cold-audience stop-the-scroll tactics, full brand-architecture reviews.
 
 Use only the structured Instagram post JSON. Evidence must point to real refs:
+- Whole slides: `media_N`.
 - Image regions: `imageRegionId` as sectionId; bulletId "" or a `detected_text_N` on that region.
 - Caption: `caption_main` / `caption_line_N`.
 - Hashtags: `hashtag_N`.
 - Overlay text: `detected_text_N`.
-- `composition_main`, `branding_main` for layout and visible brand facts.
+- `composition_main`, `branding_main` for layout, carousel relation, and visible brand facts.
 
 Every claim MUST cite sectionId and bulletId (bulletId "" when section-level).
 

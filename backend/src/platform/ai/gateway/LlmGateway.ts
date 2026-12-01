@@ -183,6 +183,15 @@ function stubCompletion(
   return { parsed, usageUnits, provider: "stub", model: "stub" };
 }
 
+/** Demo rewrite keeps the same facts and only tightens the opening verb. */
+function clarifyStubText(original: string): string {
+  const text = original.trim();
+  const polished = text
+    .replace(/^Built\b/, "Designed and operated")
+    .replace(/^Led\b/, "Directed");
+  return polished.length > 0 ? polished : original;
+}
+
 export class StubLlmGateway implements LlmGateway {
   async completeStructured(req: StructuredCompletionRequest): Promise<StructuredCompletionResponse> {
     if (req.schemaName === OPENAI_SCHEMA_NAMES.structuredResume) {
@@ -313,7 +322,7 @@ export class StubLlmGateway implements LlmGateway {
       }
       return stubCompletion(
         {
-          rewrittenText: original,
+          rewrittenText: clarifyStubText(original),
           explanation:
             "Clarified wording while keeping the same facts and intent.",
           warnings: [],

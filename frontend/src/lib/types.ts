@@ -116,16 +116,32 @@ export type InstagramMediaItem = {
   orientation?: string;
   aspectHint?: string;
   visualStyle?: string;
+  lighting?: string;
+  colorPalette?: string[];
+  overlayDensity?: "none" | "light" | "heavy" | "unknown";
+  subjectScale?: "small" | "fills" | "cropped" | "unknown";
   regions: InstagramImageRegion[];
+};
+
+export type InstagramCarouselRelation = {
+  sequenceType?: string;
+  paletteRelation?: string;
+  lightingRelation?: string;
+  styleRelation?: string;
+  firstSlideDistinct?: boolean;
+  notes?: string;
 };
 
 export type StructuredInstagramPost = {
   schemaVersion: "1.0";
   mediaItems: InstagramMediaItem[];
   composition?: {
+    sectionId?: string;
     layout?: string;
     lighting?: string;
     colorPalette?: string[];
+    focalPointRegionId?: string;
+    carouselRelation?: InstagramCarouselRelation;
   };
   branding?: {
     brandName?: string;
@@ -164,6 +180,8 @@ export type ContentVersionResponse =
       structureSpecId?: string;
       structureSpecVersion?: number;
       structuredInstagramPost: StructuredInstagramPost;
+      /** Relative API paths for original carousel images. */
+      mediaUrls?: string[];
     };
 
 export type AnalysisRun = {

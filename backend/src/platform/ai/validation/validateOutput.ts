@@ -6,7 +6,12 @@ import {
   personaAnalysisSchema,
   structuredResumeSchema,
 } from "./schemas/structured-resume.schema.js";
-import { collectInstagramEvidenceIndex } from "../../../domain/instagram/instagram-ids.js";
+import {
+  BRANDING_SECTION_ID,
+  CAPTION_MAIN_SECTION_ID,
+  COMPOSITION_SECTION_ID,
+  collectInstagramEvidenceIndex,
+} from "../../../domain/instagram/instagram-ids.js";
 import { rewriteLlmSchema } from "./schemas/rewrite.schema.js";
 import { structuredInstagramPostSchema } from "./schemas/structured-instagram.schema.js";
 import { structuredLinkedInProfileSchema } from "./schemas/structured-linkedin.schema.js";
@@ -21,6 +26,8 @@ export type ValidationOutcome = {
 
 type LinkedInProfile = z.infer<typeof structuredLinkedInProfileSchema>;
 type InstagramPost = z.infer<typeof structuredInstagramPostSchema>;
+type PersonaAnalysisData = z.infer<typeof personaAnalysisSchema>;
+type AggregateReportData = z.infer<typeof aggregateReportSchema>;
 
 function linkedInBlocks(profile: LinkedInProfile) {
   return [
@@ -34,66 +41,303 @@ function linkedInBlocks(profile: LinkedInProfile) {
   ];
 }
 
+function linkedInKnownSectionIds(profile: LinkedInProfile): Set<string> {
+  const ids = new Set<string>();
+  if (profile.about?.sectionId) ids.add(profile.about.sectionId);
+  for (const e of profile.experience) ids.add(e.sectionId);
+  for (const e of profile.education) ids.add(e.sectionId);
+  for (const b of linkedInBlocks(profile)) ids.add(b.sectionId);
+  for (const r of profile.recommendations) ids.add(r.sectionId);
+  for (const s of profile.skills) ids.add(s.skillId);
+  return ids;
+}
+
+function linkedInBulletsForSection(
+  profile: LinkedInProfile,
+  sectionId: string,
+): Set<string> {
+  const bullets = new Set<string>();
+  if (profile.about?.sectionId === sectionId) {
+    for (const b of profile.about.bullets) bullets.add(b.bulletId);
+    return bullets;
+  }
+  const exp = profile.experience.find((e) => e.sectionId === sectionId);
+  if (exp) {
+    for (const b of exp.descriptionBullets) bullets.add(b.bulletId);
+    return bullets;
+  }
+  const edu = profile.education.find((e) => e.sectionId === sectionId);
+  if (edu) {
+    for (const b of edu.descriptionBullets) bullets.add(b.bulletId);
+    return bullets;
+  }
+  const block = linkedInBlocks(profile).find((b) => b.sectionId === sectionId);
+  if (block) {
+    for (const b of block.bullets) bullets.add(b.bulletId);
+  }
+  return bullets;
+}
+
+function resolveLinkedInSectionAlias(
+  profile: LinkedInProfile,
+  rawSectionId: string,
+): string | undefined {
+  const known = linkedInKnownSectionIds(profile);
+  if (known.has(rawSectionId)) return rawSectionId;
+
+  const id = rawSectionId.trim().toLowerCase().replace(/\s+/g, "_");
+  const indexed = (prefix: string, pick: (i: number) => string | undefined) => {
+    const match = id.match(new RegExp(`^${prefix}[_-]?(\\d+)$`));
+    if (match) return pick(Number(match[1]));
+    if (id === prefix || id === `${prefix}s`) return pick(0);
+    return undefined;
+  };
+
+  if (id === "about" || id === "about_main" || id === "summary") {
+    return profile.about?.sectionId;
+  }
+  if (id === "identity" || id === "headline" || id === "name" || id === "profile") {
+    return profile.about?.sectionId ?? profile.experience[0]?.sectionId;
+  }
+
+  return (
+    indexed("experience", (i) => profile.experience[i]?.sectionId) ??
+    indexed("exp", (i) => profile.experience[i]?.sectionId) ??
+    indexed("education", (i) => profile.education[i]?.sectionId) ??
+    indexed("edu", (i) => profile.education[i]?.sectionId) ??
+    indexed("project", (i) => profile.projects[i]?.sectionId) ??
+    indexed("featured", (i) => profile.featured[i]?.sectionId) ??
+    indexed("recommendation", (i) => profile.recommendations[i]?.sectionId) ??
+    indexed("skill", (i) => profile.skills[i]?.skillId) ??
+    indexed("certification", (i) => profile.certifications[i]?.sectionId)
+  );
+}
+
+function linkedInFallbackSection(profile: LinkedInProfile): string | undefined {
+  return (
+    profile.about?.sectionId ??
+    profile.experience[0]?.sectionId ??
+    profile.education[0]?.sectionId ??
+    profile.skills[0]?.skillId ??
+    linkedInBlocks(profile)[0]?.sectionId
+  );
+}
+
+function repairLinkedInEvidenceRef(
+  profile: LinkedInProfile,
+  ref: EvidenceReference,
+): { ref: EvidenceReference | null; repaired: boolean } {
+  let repaired = false;
+  let sectionId = resolveLinkedInSectionAlias(profile, ref.sectionId);
+  if (!sectionId) {
+    if (ref.bulletId) {
+      const viaBullet = resolveLinkedInSectionAlias(profile, ref.bulletId);
+      if (viaBullet) {
+        sectionId = viaBullet;
+        repaired = true;
+      }
+    }
+  } else if (sectionId !== ref.sectionId) {
+    repaired = true;
+  }
+  if (!sectionId) return { ref: null, repaired: true };
+
+  const knownBullets = linkedInBulletsForSection(profile, sectionId);
+  let bulletId = ref.bulletId?.trim();
+  if (bulletId && !knownBullets.has(bulletId)) {
+    bulletId = undefined;
+    repaired = true;
+  }
+
+  const next: EvidenceReference = { sectionId };
+  if (bulletId) next.bulletId = bulletId;
+  if (ref.fieldPath) next.fieldPath = ref.fieldPath;
+  if (ref.excerpt) next.excerpt = ref.excerpt;
+  return { ref: next, repaired };
+}
+
+function repairEvidenceList(
+  refs: EvidenceReference[],
+  repairOne: (ref: EvidenceReference) => { ref: EvidenceReference | null; repaired: boolean },
+  fallbackSectionId?: string,
+): { refs: EvidenceReference[]; repaired: boolean } {
+  let repaired = false;
+  const out: EvidenceReference[] = [];
+  for (const ref of refs) {
+    const result = repairOne(ref);
+    if (result.repaired) repaired = true;
+    if (result.ref) out.push(result.ref);
+  }
+  if (out.length === 0 && fallbackSectionId) {
+    out.push({ sectionId: fallbackSectionId });
+    repaired = true;
+  }
+  return { refs: out, repaired };
+}
+
+function resolveInstagramSectionAlias(
+  post: InstagramPost,
+  rawSectionId: string,
+  index: ReturnType<typeof collectInstagramEvidenceIndex>,
+): string | undefined {
+  if (index.sectionIds.has(rawSectionId)) return rawSectionId;
+
+  const id = rawSectionId.trim().toLowerCase().replace(/\s+/g, "_");
+  if (
+    id === "caption" ||
+    id === "caption_main" ||
+    id === "caption_full" ||
+    id === "copy"
+  ) {
+    return (
+      post.caption.sections.find((s) => s.sectionId === CAPTION_MAIN_SECTION_ID)?.sectionId ??
+      post.caption.sections[0]?.sectionId
+    );
+  }
+  if (id === "branding" || id === "brand" || id === "branding_main" || id === "logo") {
+    return post.branding.sectionId || BRANDING_SECTION_ID;
+  }
+  if (id === "composition" || id === "composition_main" || id === "layout") {
+    return post.composition.sectionId || COMPOSITION_SECTION_ID;
+  }
+  if (id === "hashtags" || id === "hashtag" || id === "tags") {
+    return post.hashtags[0]?.hashtagId;
+  }
+  if (id === "detected_text" || id === "detectedtext" || id === "ocr" || id === "text") {
+    return post.detectedText[0]?.detectedTextId;
+  }
+  if (id === "media" || id === "image" || id === "photo" || id === "visual") {
+    return post.mediaItems[0]?.mediaItemId;
+  }
+
+  const mediaMatch = id.match(/^media[_-]?(\d+)$/);
+  if (mediaMatch) {
+    const item = post.mediaItems[Number(mediaMatch[1])];
+    return item?.mediaItemId;
+  }
+  const regionMatch = id.match(/^media[_-]?(\d+)[_-]?region[_-]?(\d+)$/);
+  if (regionMatch) {
+    return post.mediaItems[Number(regionMatch[1])]?.regions[Number(regionMatch[2])]
+      ?.imageRegionId;
+  }
+  const hashtagMatch = id.match(/^hashtags?[_-]?(\d+)$/);
+  if (hashtagMatch) return post.hashtags[Number(hashtagMatch[1])]?.hashtagId;
+  const captionLineMatch = id.match(/^caption[_-]?line[_-]?(\d+)$/);
+  if (captionLineMatch) {
+    const wanted = `caption_line_${captionLineMatch[1]}`;
+    return (
+      post.caption.sections.find((s) => s.sectionId === wanted)?.sectionId ??
+      post.caption.sections[0]?.sectionId
+    );
+  }
+  return undefined;
+}
+
+function instagramFallbackSection(post: InstagramPost): string | undefined {
+  return (
+    post.mediaItems[0]?.regions[0]?.imageRegionId ??
+    post.mediaItems[0]?.mediaItemId ??
+    post.caption.sections[0]?.sectionId ??
+    post.composition.sectionId ??
+    post.branding.sectionId
+  );
+}
+
+function repairInstagramEvidenceRef(
+  post: InstagramPost,
+  ref: EvidenceReference,
+): { ref: EvidenceReference | null; repaired: boolean } {
+  const index = collectInstagramEvidenceIndex(post);
+  let repaired = false;
+  let sectionId = resolveInstagramSectionAlias(post, ref.sectionId, index);
+  if (!sectionId && ref.bulletId) {
+    sectionId = resolveInstagramSectionAlias(post, ref.bulletId, index);
+    if (sectionId) repaired = true;
+  } else if (sectionId && sectionId !== ref.sectionId) {
+    repaired = true;
+  }
+  if (!sectionId) return { ref: null, repaired: true };
+
+  let bulletId = ref.bulletId?.trim();
+  if (bulletId) {
+    const kids = index.bulletsBySection.get(sectionId);
+    const ok = Boolean(kids?.has(bulletId) || index.sectionIds.has(bulletId));
+    if (!ok) {
+      // Models often put a numeric placeholder like "0" on leaf sections.
+      bulletId = undefined;
+      repaired = true;
+    } else if (index.sectionIds.has(bulletId) && !kids?.has(bulletId)) {
+      // bulletId is itself a valid section — prefer that target.
+      sectionId = bulletId;
+      bulletId = undefined;
+      repaired = true;
+    }
+  }
+
+  const next: EvidenceReference = { sectionId };
+  if (bulletId) next.bulletId = bulletId;
+  if (ref.fieldPath) next.fieldPath = ref.fieldPath;
+  if (ref.excerpt) next.excerpt = ref.excerpt;
+  return { ref: next, repaired };
+}
+
+function repairPersonaEvidence(
+  data: PersonaAnalysisData,
+  repairOne: (ref: EvidenceReference) => { ref: EvidenceReference | null; repaired: boolean },
+  fallbackSectionId?: string,
+): { data: PersonaAnalysisData; repaired: boolean } {
+  let repaired = false;
+  const claims = data.claims.map((claim) => {
+    const next = repairEvidenceList(claim.evidence, repairOne, fallbackSectionId);
+    if (next.repaired) repaired = true;
+    return { ...claim, evidence: next.refs };
+  });
+  let firstImpressionEvidence = data.firstImpressionEvidence;
+  if (firstImpressionEvidence) {
+    const next = repairEvidenceList(firstImpressionEvidence, repairOne, fallbackSectionId);
+    if (next.repaired) repaired = true;
+    firstImpressionEvidence = next.refs.length ? next.refs : undefined;
+  }
+  return {
+    data: {
+      ...data,
+      claims,
+      ...(firstImpressionEvidence ? { firstImpressionEvidence } : {}),
+    },
+    repaired,
+  };
+}
+
+function repairAggregateEvidence(
+  report: AggregateReportData,
+  repairOne: (ref: EvidenceReference) => { ref: EvidenceReference | null; repaired: boolean },
+  fallbackSectionId?: string,
+): { data: AggregateReportData; repaired: boolean } {
+  let repaired = false;
+  const synthesisClaims = report.synthesisClaims.map((syn) => {
+    const next = repairEvidenceList(syn.evidence, repairOne, fallbackSectionId);
+    if (next.repaired) repaired = true;
+    return { ...syn, evidence: next.refs };
+  });
+  return { data: { ...report, synthesisClaims }, repaired };
+}
+
 function validateEvidenceRefsExistLinkedIn(
   profile: LinkedInProfile,
   refs: EvidenceReference[],
 ): string[] {
+  const known = linkedInKnownSectionIds(profile);
   const errors: string[] = [];
   for (const ref of refs) {
-    let known = false;
-    if (profile.about?.sectionId === ref.sectionId) {
-      known = true;
-      if (ref.bulletId) {
-        const bullet = profile.about.bullets.find((b) => b.bulletId === ref.bulletId);
-        if (!bullet) {
-          errors.push(`Unknown bulletId ${ref.bulletId} in ${ref.sectionId}`);
-        }
-      }
-      continue;
-    }
-    const exp = profile.experience.find((e) => e.sectionId === ref.sectionId);
-    if (exp) {
-      known = true;
-      if (ref.bulletId) {
-        const bullet = exp.descriptionBullets.find((b) => b.bulletId === ref.bulletId);
-        if (!bullet) {
-          errors.push(`Unknown bulletId ${ref.bulletId} in ${ref.sectionId}`);
-        }
-      }
-      continue;
-    }
-    const edu = profile.education.find((e) => e.sectionId === ref.sectionId);
-    if (edu) {
-      known = true;
-      if (ref.bulletId) {
-        const bullet = edu.descriptionBullets.find((b) => b.bulletId === ref.bulletId);
-        if (!bullet) {
-          errors.push(`Unknown bulletId ${ref.bulletId} in ${ref.sectionId}`);
-        }
-      }
-      continue;
-    }
-    const block = linkedInBlocks(profile).find((b) => b.sectionId === ref.sectionId);
-    if (block) {
-      known = true;
-      if (ref.bulletId) {
-        const bullet = block.bullets.find((b) => b.bulletId === ref.bulletId);
-        if (!bullet) {
-          errors.push(`Unknown bulletId ${ref.bulletId} in ${ref.sectionId}`);
-        }
-      }
-      continue;
-    }
-    if (profile.recommendations.some((r) => r.sectionId === ref.sectionId)) {
-      known = true;
-      continue;
-    }
-    if (profile.skills.some((s) => s.skillId === ref.sectionId)) {
-      known = true;
-      continue;
-    }
-    if (!known) {
+    if (!known.has(ref.sectionId)) {
       errors.push(`Unknown sectionId: ${ref.sectionId}`);
+      continue;
+    }
+    if (ref.bulletId) {
+      const bullets = linkedInBulletsForSection(profile, ref.sectionId);
+      if (!bullets.has(ref.bulletId)) {
+        errors.push(`Unknown bulletId ${ref.bulletId} in ${ref.sectionId}`);
+      }
     }
   }
   return errors;
@@ -266,24 +510,35 @@ export function validatePersonaAnalysisLinkedIn(
       errors: parsed.error.errors.map((e) => e.message),
     };
   }
+  const repaired = repairPersonaEvidence(
+    parsed.data,
+    (ref) => repairLinkedInEvidenceRef(profile, ref),
+    linkedInFallbackSection(profile),
+  );
   const evidenceErrors: string[] = [];
-  for (const claim of parsed.data.claims) {
+  for (const claim of repaired.data.claims) {
     evidenceErrors.push(...validateEvidenceRefsExistLinkedIn(profile, claim.evidence));
   }
-  if (parsed.data.firstImpressionEvidence) {
+  if (repaired.data.firstImpressionEvidence) {
     evidenceErrors.push(
-      ...validateEvidenceRefsExistLinkedIn(profile, parsed.data.firstImpressionEvidence),
+      ...validateEvidenceRefsExistLinkedIn(profile, repaired.data.firstImpressionEvidence),
     );
   }
   if (evidenceErrors.length) {
     return {
       valid: false,
       errorCount: evidenceErrors.length,
-      repairAttempted: false,
+      repairAttempted: repaired.repaired,
       errors: evidenceErrors,
     };
   }
-  return { valid: true, errorCount: 0, repairAttempted: false, errors: [], data: parsed.data };
+  return {
+    valid: true,
+    errorCount: 0,
+    repairAttempted: repaired.repaired,
+    errors: [],
+    data: repaired.data,
+  };
 }
 
 export function validatePersonaAnalysisInstagram(
@@ -299,24 +554,35 @@ export function validatePersonaAnalysisInstagram(
       errors: parsed.error.errors.map((e) => e.message),
     };
   }
+  const repaired = repairPersonaEvidence(
+    parsed.data,
+    (ref) => repairInstagramEvidenceRef(post, ref),
+    instagramFallbackSection(post),
+  );
   const evidenceErrors: string[] = [];
-  for (const claim of parsed.data.claims) {
+  for (const claim of repaired.data.claims) {
     evidenceErrors.push(...validateEvidenceRefsExistInstagram(post, claim.evidence));
   }
-  if (parsed.data.firstImpressionEvidence) {
+  if (repaired.data.firstImpressionEvidence) {
     evidenceErrors.push(
-      ...validateEvidenceRefsExistInstagram(post, parsed.data.firstImpressionEvidence),
+      ...validateEvidenceRefsExistInstagram(post, repaired.data.firstImpressionEvidence),
     );
   }
   if (evidenceErrors.length) {
     return {
       valid: false,
       errorCount: evidenceErrors.length,
-      repairAttempted: false,
+      repairAttempted: repaired.repaired,
       errors: evidenceErrors,
     };
   }
-  return { valid: true, errorCount: 0, repairAttempted: false, errors: [], data: parsed.data };
+  return {
+    valid: true,
+    errorCount: 0,
+    repairAttempted: repaired.repaired,
+    errors: [],
+    data: repaired.data,
+  };
 }
 
 export function validateAggregateReport(data: unknown): ValidationOutcome {
@@ -383,7 +649,12 @@ export function validateAggregateReportEvidenceLinkedIn(
   const base = validateAggregateReport(data);
   if (!base.valid || !base.data) return base;
 
-  const report = base.data as z.infer<typeof aggregateReportSchema>;
+  const repaired = repairAggregateEvidence(
+    base.data as AggregateReportData,
+    (ref) => repairLinkedInEvidenceRef(profile, ref),
+    linkedInFallbackSection(profile),
+  );
+  const report = repaired.data;
   const errors: string[] = [];
   const claimIndex = new Map<string, string>();
   for (const p of personaAnalyses) {
@@ -410,11 +681,17 @@ export function validateAggregateReportEvidenceLinkedIn(
     return {
       valid: false,
       errorCount: errors.length,
-      repairAttempted: false,
+      repairAttempted: repaired.repaired,
       errors,
     };
   }
-  return base;
+  return {
+    valid: true,
+    errorCount: 0,
+    repairAttempted: repaired.repaired,
+    errors: [],
+    data: report,
+  };
 }
 
 export function validateAggregateReportEvidenceInstagram(
@@ -425,7 +702,12 @@ export function validateAggregateReportEvidenceInstagram(
   const base = validateAggregateReport(data);
   if (!base.valid || !base.data) return base;
 
-  const report = base.data as z.infer<typeof aggregateReportSchema>;
+  const repaired = repairAggregateEvidence(
+    base.data as AggregateReportData,
+    (ref) => repairInstagramEvidenceRef(post, ref),
+    instagramFallbackSection(post),
+  );
+  const report = repaired.data;
   const errors: string[] = [];
   const claimIndex = new Map<string, string>();
   for (const p of personaAnalyses) {
@@ -452,11 +734,17 @@ export function validateAggregateReportEvidenceInstagram(
     return {
       valid: false,
       errorCount: errors.length,
-      repairAttempted: false,
+      repairAttempted: repaired.repaired,
       errors,
     };
   }
-  return base;
+  return {
+    valid: true,
+    errorCount: 0,
+    repairAttempted: repaired.repaired,
+    errors: [],
+    data: report,
+  };
 }
 
 const METRIC_RE = /\d+(?:[.,]\d+)?%?|\b\d+[kmb]\b/gi;

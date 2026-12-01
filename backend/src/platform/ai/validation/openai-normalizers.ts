@@ -9,10 +9,15 @@ import {
 } from "../../../domain/instagram/instagram-ids.js";
 import { normalizeHashtagTag as normalizeHashtagTagValue } from "../../../domain/instagram/normalized-instagram.js";
 import type {
+  InstagramCarouselRelation,
   InstagramImageRegion,
   InstagramMediaItem,
+  InstagramOverlayDensity,
   InstagramRegionKind,
   InstagramRegionPosition,
+  InstagramRelationKind,
+  InstagramSequenceType,
+  InstagramSubjectScale,
   StructuredInstagramPost,
 } from "../../../domain/instagram/structured-instagram-post.js";
 import type { StructuredLinkedInProfile } from "../../../domain/linkedin/structured-linkedin-profile.js";
@@ -237,6 +242,54 @@ function normalizeHorizontal(raw: unknown): InstagramRegionPosition["horizontal"
   return "unknown";
 }
 
+function normalizeOverlayDensity(raw: unknown): InstagramOverlayDensity | undefined {
+  if (raw === "none" || raw === "light" || raw === "heavy" || raw === "unknown") return raw;
+  if (typeof raw !== "string") return undefined;
+  const v = raw.trim().toLowerCase();
+  if (v === "none" || v === "light" || v === "heavy" || v === "unknown") return v;
+  return undefined;
+}
+
+function normalizeSubjectScale(raw: unknown): InstagramSubjectScale | undefined {
+  if (raw === "small" || raw === "fills" || raw === "cropped" || raw === "unknown") return raw;
+  if (typeof raw !== "string") return undefined;
+  const v = raw.trim().toLowerCase();
+  if (v === "small" || v === "fills" || v === "cropped" || v === "unknown") return v;
+  return undefined;
+}
+
+function normalizeRelationKind(raw: unknown): InstagramRelationKind {
+  if (raw === "same" || raw === "related" || raw === "different" || raw === "unknown") return raw;
+  if (typeof raw !== "string") return "unknown";
+  const v = raw.trim().toLowerCase();
+  if (v === "same" || v === "related" || v === "different" || v === "unknown") return v;
+  return "unknown";
+}
+
+function normalizeSequenceType(raw: unknown, slideCount: number): InstagramSequenceType {
+  if (
+    raw === "single" ||
+    raw === "same_subject" ||
+    raw === "story" ||
+    raw === "before_after" ||
+    raw === "grid" ||
+    raw === "mixed" ||
+    raw === "unknown"
+  ) {
+    if (slideCount <= 1) return "single";
+    return raw === "single" ? "unknown" : raw;
+  }
+  if (slideCount <= 1) return "single";
+  return "unknown";
+}
+
+function normalizeColorPalette(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((c) => optionalTrimmed(c))
+    .filter((c): c is string => Boolean(c));
+}
+
 function clampConfidence(raw: unknown): number {
   const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
   if (!Number.isFinite(n)) return 0.5;
@@ -286,7 +339,11 @@ export function normalizeStructuredInstagramFromLlm(raw: unknown): unknown {
     const mimeType = optionalTrimmed(m.mimeType);
     const aspectHint = optionalTrimmed(m.aspectHint);
     const visualStyle = optionalTrimmed(m.visualStyle);
+    const lighting = optionalTrimmed(m.lighting);
     const orientation = normalizeOrientation(m.orientation);
+    const overlayDensity = normalizeOverlayDensity(m.overlayDensity);
+    const subjectScale = normalizeSubjectScale(m.subjectScale);
+    const colorPalette = normalizeColorPalette(m.colorPalette);
     const regions = normalizeInstagramRegions(m.regions, mediaIndex);
     return {
       mediaItemId: mediaItemId(mediaIndex),
@@ -295,6 +352,10 @@ export function normalizeStructuredInstagramFromLlm(raw: unknown): unknown {
       ...(orientation ? { orientation } : {}),
       ...(aspectHint ? { aspectHint } : {}),
       ...(visualStyle ? { visualStyle } : {}),
+      ...(lighting ? { lighting } : {}),
+      ...(colorPalette.length ? { colorPalette } : {}),
+      ...(overlayDensity && overlayDensity !== "unknown" ? { overlayDensity } : {}),
+      ...(subjectScale && subjectScale !== "unknown" ? { subjectScale } : {}),
       regions,
     };
   });
@@ -329,9 +390,7 @@ export function normalizeStructuredInstagramFromLlm(raw: unknown): unknown {
     })
     .filter((t): t is string => Boolean(t));
 
-  const colorPalette = ((compositionRaw.colorPalette as unknown[]) ?? [])
-    .map((c) => optionalTrimmed(c))
-    .filter((c): c is string => Boolean(c));
+  const colorPalette = normalizeColorPalette(compositionRaw.colorPalette);
 
   const layout = optionalTrimmed(compositionRaw.layout);
   const lighting = optionalTrimmed(compositionRaw.lighting);
@@ -340,6 +399,24 @@ export function normalizeStructuredInstagramFromLlm(raw: unknown): unknown {
     focalIdx !== undefined && primaryRegions[focalIdx]
       ? primaryRegions[focalIdx]!.imageRegionId
       : undefined;
+
+  const carouselRaw =
+    compositionRaw.carouselRelation && typeof compositionRaw.carouselRelation === "object"
+      ? (compositionRaw.carouselRelation as Record<string, unknown>)
+      : {};
+  const carouselNotes = optionalTrimmed(carouselRaw.notes);
+  const firstSlideDistinct = normalizeLogoVisible(carouselRaw.firstSlideDistinct);
+  const carouselRelation: InstagramCarouselRelation = {
+    sequenceType: normalizeSequenceType(carouselRaw.sequenceType, mediaItems.length),
+    paletteRelation:
+      mediaItems.length <= 1 ? "same" : normalizeRelationKind(carouselRaw.paletteRelation),
+    lightingRelation:
+      mediaItems.length <= 1 ? "same" : normalizeRelationKind(carouselRaw.lightingRelation),
+    styleRelation:
+      mediaItems.length <= 1 ? "same" : normalizeRelationKind(carouselRaw.styleRelation),
+    ...(firstSlideDistinct !== undefined ? { firstSlideDistinct } : {}),
+    ...(carouselNotes ? { notes: carouselNotes } : {}),
+  };
 
   const brandName = optionalTrimmed(brandingRaw.brandName);
   const brandCues = optionalTrimmed(brandingRaw.brandCues);
@@ -359,6 +436,7 @@ export function normalizeStructuredInstagramFromLlm(raw: unknown): unknown {
       ...(lighting ? { lighting } : {}),
       colorPalette,
       ...(focalPointRegionId ? { focalPointRegionId } : {}),
+      carouselRelation,
     },
     branding: {
       sectionId: BRANDING_SECTION_ID,

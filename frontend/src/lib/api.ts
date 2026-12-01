@@ -73,6 +73,20 @@ export async function submitInstagramPost(input: {
   return parseJson(res);
 }
 
+export async function uploadLinkedInPdf(file: File): Promise<{
+  analysisId: string;
+  contentId: string;
+}> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_BASE}/v1/impressions/linkedin/pdf`, {
+    method: "POST",
+    headers: headers(),
+    body: form,
+  });
+  return parseJson(res);
+}
+
 export async function submitLinkedInProfile(profileText: string): Promise<{
   analysisId: string;
   contentId: string;
@@ -114,6 +128,9 @@ export function getContentVersion(id: string): Promise<ContentVersionResponse> {
         ...(data as ContentVersionResponse),
         contentType: "instagram_post",
         structuredInstagramPost: data.structuredInstagramPost as StructuredInstagramPost,
+        mediaUrls: Array.isArray(data.mediaUrls)
+          ? (data.mediaUrls as string[])
+          : undefined,
       };
     }
     return {
@@ -153,6 +170,17 @@ export function requestRewrite(
     headers: { ...headers(), "Content-Type": "application/json" },
     body: JSON.stringify({ analysisId, ...req }),
   }).then((r) => parseJson<RewriteResult>(r));
+}
+
+/** Fetch an Instagram slide image with auth headers; returns an object URL (caller must revoke). */
+export async function fetchMediaObjectUrl(mediaPath: string): Promise<string> {
+  const url = mediaPath.startsWith("http")
+    ? mediaPath
+    : `${API_BASE}${mediaPath.startsWith("/") ? "" : "/"}${mediaPath}`;
+  const res = await fetch(url, { headers: headers() });
+  if (!res.ok) throw new Error("Could not load image");
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
 }
 
 export { API_BASE };

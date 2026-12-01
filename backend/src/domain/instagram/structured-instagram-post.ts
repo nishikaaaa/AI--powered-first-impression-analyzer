@@ -22,9 +22,23 @@ export type InstagramImageRegion = {
   position: InstagramRegionPosition;
 };
 
+export type InstagramOverlayDensity = "none" | "light" | "heavy" | "unknown";
+export type InstagramSubjectScale = "small" | "fills" | "cropped" | "unknown";
+
+export type InstagramRelationKind = "same" | "related" | "different" | "unknown";
+
+export type InstagramSequenceType =
+  | "single"
+  | "same_subject"
+  | "story"
+  | "before_after"
+  | "grid"
+  | "mixed"
+  | "unknown";
+
 /**
- * One piece of media in the post. MVP always has a single image item;
- * the array shape is for future carousel / reel support.
+ * One piece of media in the post. Carousel slides share this shape;
+ * mediaItems[0] is the cover / first slide in upload order.
  */
 export type InstagramMediaItem = {
   mediaItemId: string;
@@ -33,6 +47,12 @@ export type InstagramMediaItem = {
   orientation?: "portrait" | "landscape" | "square";
   aspectHint?: string;
   visualStyle?: string;
+  /** Observable lighting description for this slide only. */
+  lighting?: string;
+  /** Dominant colors observed on this slide. */
+  colorPalette?: string[];
+  overlayDensity?: InstagramOverlayDensity;
+  subjectScale?: InstagramSubjectScale;
   regions: InstagramImageRegion[];
 };
 
@@ -60,12 +80,25 @@ export type InstagramHashtag = {
   tag: string;
 };
 
+/** Observable how slides relate — facts only, no quality judgment. */
+export type InstagramCarouselRelation = {
+  sequenceType: InstagramSequenceType;
+  paletteRelation: InstagramRelationKind;
+  lightingRelation: InstagramRelationKind;
+  styleRelation: InstagramRelationKind;
+  /** True when slide 1 uses a clearly different treatment than the rest. */
+  firstSlideDistinct?: boolean;
+  /** Short factual note on how slides relate; empty when single-image. */
+  notes?: string;
+};
+
 export type InstagramCompositionFacts = {
   sectionId: string;
   layout?: string;
   lighting?: string;
   colorPalette: string[];
   focalPointRegionId?: string;
+  carouselRelation?: InstagramCarouselRelation;
 };
 
 export type InstagramBrandingFacts = {

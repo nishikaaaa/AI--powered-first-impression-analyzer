@@ -17,6 +17,7 @@ import { upsertHistory } from "@/lib/history";
 import { ClaimCard } from "./claim-card";
 import { ImproveButton } from "./improve-button";
 import { InstagramSnapshot } from "./instagram-snapshot";
+import { InstagramVisualReview } from "./instagram-visual-review";
 import { LinkedInSnapshot } from "./linkedin-snapshot";
 import { ResumeSnapshot } from "./resume-snapshot";
 import { RewriteDrawer } from "./rewrite-drawer";
@@ -132,6 +133,12 @@ export function ReportView({
                   activeKeySet={activeKeySet}
                   onSelectEvidence={setActiveEvidence}
                   onRewrite={setRewriteRequest}
+                  activeEvidence={activeEvidence}
+                  allClaims={[
+                    ...grouped.strengths,
+                    ...grouped.weaknesses,
+                    ...grouped.recommendations,
+                  ]}
                 />
               </motion.div>
             ) : (
@@ -198,6 +205,7 @@ function SnapshotPanel({
     return (
       <InstagramSnapshot
         post={contentVersion.structuredInstagramPost}
+        mediaUrls={contentVersion.mediaUrls}
         activeEvidence={activeEvidence}
         overlays={overlays}
         onRewrite={onRewrite}
@@ -214,8 +222,33 @@ function SnapshotPanel({
   );
 }
 
+type OverviewClaim = InsightClaim & { personas: string[] };
+
 function groupClaims(personas: PersonaAnalysis[]) {
-  const all = personas.flatMap((p) => p.claims);
+  const merged = new Map<string, OverviewClaim>();
+  for (const persona of personas) {
+    for (const claim of persona.claims) {
+      const key = `${claim.kind}::${claim.statement.trim().toLowerCase().replace(/\s+/g, " ")}`;
+      const existing = merged.get(key);
+      if (!existing) {
+        merged.set(key, {
+          ...claim,
+          evidence: [...claim.evidence],
+          personas: [persona.personaDisplayName],
+        });
+        continue;
+      }
+      if (!existing.personas.includes(persona.personaDisplayName)) {
+        existing.personas.push(persona.personaDisplayName);
+      }
+      for (const ref of claim.evidence) {
+        if (!existing.evidence.some((e) => evidenceKey(e) === evidenceKey(ref))) {
+          existing.evidence.push(ref);
+        }
+      }
+    }
+  }
+  const all = [...merged.values()];
   return {
     strengths: all.filter((c) => c.kind === "strength"),
     weaknesses: all.filter((c) => c.kind === "weakness" || c.kind === "concern"),
@@ -233,7 +266,7 @@ function ClaimList({
 }: {
   title: string;
   empty: string;
-  claims: InsightClaim[];
+  claims: OverviewClaim[];
   activeKeySet: Set<string>;
   onSelectEvidence: (refs: EvidenceReference[]) => void;
   onRewrite?: (req: RewriteActionRequest) => void;
@@ -247,8 +280,9 @@ function ClaimList({
         <div className="mt-3 space-y-3">
           {claims.map((claim) => (
             <ClaimCard
-              key={claim.claimId}
+              key={`${claim.kind}-${claim.statement}`}
               claim={claim}
+              personas={claim.personas}
               active={claim.evidence.some((e) => activeKeySet.has(evidenceKey(e)))}
               onSelectEvidence={onSelectEvidence}
               onRewrite={onRewrite}
@@ -268,6 +302,8 @@ function OverviewTab({
   activeKeySet,
   onSelectEvidence,
   onRewrite,
+  activeEvidence,
+  allClaims,
 }: {
   report: AggregateReport;
   contentVersion: ContentVersionResponse;
@@ -276,9 +312,21 @@ function OverviewTab({
   activeKeySet: Set<string>;
   onSelectEvidence: (refs: EvidenceReference[]) => void;
   onRewrite?: (req: RewriteActionRequest) => void;
+  activeEvidence: EvidenceReference[];
+  allClaims: InsightClaim[];
 }) {
   return (
     <div className="space-y-8">
+      {contentVersion.contentType === "instagram_post" && (
+        <InstagramVisualReview
+          post={contentVersion.structuredInstagramPost}
+          mediaUrls={contentVersion.mediaUrls}
+          claims={allClaims}
+          activeEvidence={activeEvidence}
+          onSelectSlide={onSelectEvidence}
+        />
+      )}
+
       {report.consensusThemes.length > 0 && (
         <div>
           <h3 className="text-sm font-semibold">Consensus</h3>
@@ -327,7 +375,9 @@ function OverviewTab({
         onRewrite={onRewrite}
       />
 
-      {extraSections.map((section) => (
+      {extraSections
+        .filter((section) => !(section.id === "visualReview" && contentVersion.contentType === "instagram_post"))
+        .map((section) => (
         <ExtraReportSection
           key={section.id}
           section={section}

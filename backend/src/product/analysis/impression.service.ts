@@ -6,6 +6,7 @@ import type { PersonaRepository } from "../../infrastructure/db/repositories/per
 import type { ObjectStorage } from "../../infrastructure/storage/storage.port.js";
 import { parseInstagramImages } from "./instagram-image.js";
 import { serializeInstagramNormalized } from "../../domain/instagram/normalized-instagram.js";
+import { extractTextFromPdf } from "../../infrastructure/parsing/pdf-extractor.js";
 import { contentAnalyzerRegistry } from "../../platform/analyzers/registry.js";
 
 export class ImpressionService {
@@ -57,6 +58,21 @@ export class ImpressionService {
     );
 
     return { analysisId: analysis.id, contentId: content.id };
+  }
+
+  async startFromLinkedInPdf(
+    userId: string,
+    file: { buffer: Buffer; originalname: string; mimetype: string },
+  ): Promise<{ analysisId: string; contentId: string }> {
+    let profileText: string;
+    try {
+      profileText = await extractTextFromPdf(file.buffer);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "PDF unreadable";
+      if (message.startsWith("UNPROCESSABLE_CONTENT:")) throw e;
+      throw new Error("UNPROCESSABLE_CONTENT: could not read text from this PDF");
+    }
+    return this.startFromLinkedInPaste(userId, profileText);
   }
 
   async startFromLinkedInPaste(

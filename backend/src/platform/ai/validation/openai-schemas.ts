@@ -377,7 +377,18 @@ const instagramRegionStrict = {
 const instagramMediaItemStrict = {
   type: "object",
   additionalProperties: false,
-  required: ["mediaType", "mimeType", "orientation", "aspectHint", "visualStyle", "regions"],
+  required: [
+    "mediaType",
+    "mimeType",
+    "orientation",
+    "aspectHint",
+    "visualStyle",
+    "lighting",
+    "colorPalette",
+    "overlayDensity",
+    "subjectScale",
+    "regions",
+  ],
   properties: {
     mediaType: { type: "string", enum: ["image"] },
     mimeType: { type: "string" },
@@ -387,6 +398,16 @@ const instagramMediaItemStrict = {
     },
     aspectHint: { type: "string" },
     visualStyle: { type: "string" },
+    lighting: { type: "string" },
+    colorPalette: { type: "array", items: { type: "string" } },
+    overlayDensity: {
+      type: "string",
+      enum: ["none", "light", "heavy", "unknown"],
+    },
+    subjectScale: {
+      type: "string",
+      enum: ["small", "fills", "cropped", "unknown"],
+    },
     regions: {
       type: "array",
       items: instagramRegionStrict,
@@ -407,15 +428,66 @@ const instagramDetectedTextEntryStrict = {
   },
 } as const;
 
+const instagramCarouselRelationStrict = {
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "sequenceType",
+    "paletteRelation",
+    "lightingRelation",
+    "styleRelation",
+    "firstSlideDistinct",
+    "notes",
+  ],
+  properties: {
+    sequenceType: {
+      type: "string",
+      enum: [
+        "single",
+        "same_subject",
+        "story",
+        "before_after",
+        "grid",
+        "mixed",
+        "unknown",
+      ],
+    },
+    paletteRelation: {
+      type: "string",
+      enum: ["same", "related", "different", "unknown"],
+    },
+    lightingRelation: {
+      type: "string",
+      enum: ["same", "related", "different", "unknown"],
+    },
+    styleRelation: {
+      type: "string",
+      enum: ["same", "related", "different", "unknown"],
+    },
+    firstSlideDistinct: {
+      type: "string",
+      enum: ["yes", "no", "unknown"],
+    },
+    notes: { type: "string" },
+  },
+} as const;
+
 const instagramCompositionStrict = {
   type: "object",
   additionalProperties: false,
-  required: ["layout", "lighting", "colorPalette", "focalPointRegionIndex"],
+  required: [
+    "layout",
+    "lighting",
+    "colorPalette",
+    "focalPointRegionIndex",
+    "carouselRelation",
+  ],
   properties: {
     layout: { type: "string" },
     lighting: { type: "string" },
     colorPalette: { type: "array", items: { type: "string" } },
     focalPointRegionIndex: { type: "string" },
+    carouselRelation: instagramCarouselRelationStrict,
   },
 } as const;
 

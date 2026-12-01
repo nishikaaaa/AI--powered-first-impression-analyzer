@@ -163,6 +163,9 @@ export function createCapabilityProcessor(container: Container) {
       schemaVersion,
       structureSpecId: promptVersions.structureSpecId,
       structureSpecVersion: promptVersions.structureSpecVersion,
+      // Carry original uploads so report media URLs resolve off the structured version.
+      ...(version.sourceFile ? { sourceFile: version.sourceFile } : {}),
+      ...(version.sourceFiles?.length ? { sourceFiles: version.sourceFiles } : {}),
       ...versionFields,
     });
 

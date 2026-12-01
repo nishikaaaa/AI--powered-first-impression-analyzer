@@ -66,16 +66,17 @@ export const ANALYZERS: FrontendAnalyzer[] = [
     iconKey: "linkedin",
     shortLabel: "LinkedIn profile",
     upload: {
-      kind: "paste",
-      hint: "Paste profile text",
+      kind: "pdf",
+      accept: "application/pdf",
+      hint: "Upload the PDF from LinkedIn’s Save to PDF",
     },
     chooserHref: "/linkedin",
-    chooserTitle: "Paste profile text",
+    chooserTitle: "Save to PDF",
     chooserBody:
-      "Copy your LinkedIn profile sections and get the same multi-persona first-impression report with evidence links.",
+      "Download the profile with LinkedIn’s Save to PDF, then drop it here for the same multi-persona report.",
     preparingMessage: "Preparing your LinkedIn profile…",
     failedMessage:
-      "LinkedIn analysis could not complete. Check your pasted text and try again.",
+      "LinkedIn analysis could not complete. Save the profile to PDF on LinkedIn and try that file again.",
     retryHref: "/linkedin",
     extraSections: [{ id: "experience", label: "Experience" }],
     rewriteTargets: [
@@ -102,7 +103,7 @@ export const ANALYZERS: FrontendAnalyzer[] = [
     extraSections: [{ id: "visualReview", label: "Visual Review" }],
     chooserHref: "/instagram",
     chooserTitle: "Images, caption, and optional hashtags",
-    chooserBody: "Analyze an Instagram post from one image or a carousel plus caption.",
+    chooserBody: "Analyze a photo or carousel — per-slide craft, cohesion, caption, and hashtags.",
     rewriteTargets: [
       { id: "caption", label: "Caption", actionLabel: "Improve Caption" },
       { id: "cta", label: "Call to action", actionLabel: "Improve CTA" },

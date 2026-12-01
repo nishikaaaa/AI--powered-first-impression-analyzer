@@ -106,6 +106,10 @@ function run() {
         orientation: "unknown",
         aspectHint: "",
         visualStyle: "  product photograph  ",
+        lighting: " soft window light ",
+        colorPalette: ["#ffffff", "#c47b4a"],
+        overlayDensity: "light",
+        subjectScale: "fills",
         regions: [
           {
             kind: "product",
@@ -129,6 +133,14 @@ function run() {
       lighting: "daylight",
       colorPalette: ["#ffffff", "  ", "#c47b4a"],
       focalPointRegionIndex: "0",
+      carouselRelation: {
+        sequenceType: "single",
+        paletteRelation: "same",
+        lightingRelation: "same",
+        styleRelation: "same",
+        firstSlideDistinct: "no",
+        notes: "",
+      },
     },
     branding: {
       brandName: "",
@@ -147,10 +159,18 @@ function run() {
       mediaItemId: string;
       orientation?: string;
       visualStyle?: string;
+      lighting?: string;
+      overlayDensity?: string;
+      subjectScale?: string;
       regions: { imageRegionId: string }[];
     }[];
     branding: { logoVisible?: boolean; brandName?: string; logoRegionId?: string };
-    composition: { layout?: string; colorPalette: string[]; focalPointRegionId?: string };
+    composition: {
+      layout?: string;
+      colorPalette: string[];
+      focalPointRegionId?: string;
+      carouselRelation?: { sequenceType: string; notes?: string };
+    };
     detectedText: { detectedTextId: string; imageRegionId: string; confidence: number }[];
     hashtags: { hashtagId: string; tag: string }[];
     caption: { sections: unknown[] };
@@ -158,6 +178,9 @@ function run() {
   assert.equal(instagram.mediaItems[0]!.mediaItemId, "media_0");
   assert.equal(instagram.mediaItems[0]!.orientation, undefined);
   assert.equal(instagram.mediaItems[0]!.visualStyle, "product photograph");
+  assert.equal(instagram.mediaItems[0]!.lighting, "soft window light");
+  assert.equal(instagram.mediaItems[0]!.overlayDensity, "light");
+  assert.equal(instagram.mediaItems[0]!.subjectScale, "fills");
   assert.equal(instagram.mediaItems[0]!.regions[0]!.imageRegionId, "media_0_region_0");
   assert.equal(instagram.branding.logoVisible, false);
   assert.equal(instagram.branding.brandName, undefined);
@@ -165,6 +188,7 @@ function run() {
   assert.equal(instagram.composition.layout, undefined);
   assert.equal(instagram.composition.focalPointRegionId, "media_0_region_0");
   assert.deepEqual(instagram.composition.colorPalette, ["#ffffff", "#c47b4a"]);
+  assert.equal(instagram.composition.carouselRelation?.sequenceType, "single");
   assert.equal(instagram.hashtags.length, 1);
   assert.equal(instagram.hashtags[0]!.tag, "SlowMorning");
   assert.equal(instagram.detectedText.length, 1);
@@ -213,6 +237,12 @@ function run() {
           statement: "The product is immediately visible.",
           evidence: [
             {
+              sectionId: "media_0",
+              bulletId: "",
+              fieldPath: "",
+              excerpt: "Whole slide craft",
+            },
+            {
               sectionId: "media_0_region_1",
               bulletId: "detected_text_0",
               fieldPath: "",
@@ -251,8 +281,8 @@ function run() {
         {
           claimId: "c1",
           kind: "strength",
-          statement: "Missing region.",
-          evidence: [{ sectionId: "media_9_region_9", excerpt: "nope" }],
+          statement: "Missing evidence.",
+          evidence: [],
           confidence: {
             aiConfidence: "low",
             aiConfidenceReason: "r",

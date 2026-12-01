@@ -15,11 +15,13 @@ const KIND_STYLES: Record<InsightClaim["kind"], string> = {
 
 export function ClaimCard({
   claim,
+  personas,
   active,
   onSelectEvidence,
   onRewrite,
 }: {
   claim: InsightClaim;
+  personas?: string[];
   active: boolean;
   onSelectEvidence: (refs: EvidenceReference[]) => void;
   onRewrite?: (req: RewriteActionRequest) => void;
@@ -48,6 +50,11 @@ export function ClaimCard({
           <span className="text-xs text-primary">Evidence</span>
         </div>
         <p className="mt-2 text-sm leading-relaxed">{claim.statement}</p>
+        {personas && personas.length > 0 && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            {personas.length > 1 ? `Agreed by ${personas.join(", ")}` : personas[0]}
+          </p>
+        )}
       </button>
       {onRewrite && evidence && (
         <div className="mt-3">

@@ -119,6 +119,23 @@ export class ContentRepository {
     return this.toVersion(doc);
   }
 
+  /**
+   * Source uploads are stored on the normalized version. Structured versions
+   * should copy them, but older rows may not — fall back to the parent.
+   */
+  async resolveSourceFiles(
+    version: ContentVersion,
+  ): Promise<NonNullable<ContentVersion["sourceFiles"]>> {
+    if (version.sourceFiles?.length) return version.sourceFiles;
+    if (version.sourceFile) return [version.sourceFile];
+    if (!version.parentContentVersionId) return [];
+    const parent = await this.getVersionById(version.parentContentVersionId);
+    if (!parent) return [];
+    if (parent.sourceFiles?.length) return parent.sourceFiles;
+    if (parent.sourceFile) return [parent.sourceFile];
+    return [];
+  }
+
   /** #7 — reuse normalized version for the same file checksum on retry. */
   async findNormalizedByChecksum(
     contentId: string,

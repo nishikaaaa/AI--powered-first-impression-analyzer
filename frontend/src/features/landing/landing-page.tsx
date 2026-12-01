@@ -93,7 +93,7 @@ export function LandingPage() {
             {
               icon: Briefcase,
               title: "LinkedIn",
-              body: "Paste your profile text. Get a first-impression report on headline, About, and experience without scraping or browser extensions.",
+              body: "On LinkedIn, choose More or Resources, then Save to PDF. Drop that file here for a first-impression report on headline, About, and experience.",
               href: "/linkedin",
             },
             {

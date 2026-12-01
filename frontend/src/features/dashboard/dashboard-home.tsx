@@ -23,7 +23,7 @@ const ANALYZER_LINKS = [
     type: "linkedin_profile" as const,
     href: "/linkedin",
     title: "LinkedIn",
-    body: "Paste profile text. Get evidence-backed notes on headline and About.",
+    body: "Save the profile as PDF on LinkedIn, then drop it here for evidence-backed notes.",
   },
   {
     type: "instagram_post" as const,

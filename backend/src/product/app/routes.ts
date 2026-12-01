@@ -13,7 +13,7 @@ function userId(req: Request): string {
 
 export function createRoutes(container: Container): Router {
   const router = Router();
-  const { impressions, analyses, contents, rewrites } = container;
+  const { impressions, analyses, contents, rewrites, storage } = container;
 
   router.get("/health", (_req, res) => res.json({ ok: true }));
 
@@ -48,6 +48,39 @@ export function createRoutes(container: Container): Router {
       if (message.startsWith("VALIDATION:")) {
         res.status(400).json({
           error: { code: "VALIDATION", message: message.replace(/^VALIDATION:\s*/, "") },
+        });
+        return;
+      }
+      throw e;
+    }
+  });
+
+  router.post("/v1/impressions/linkedin/pdf", upload.single("file"), async (req, res) => {
+    if (!req.file) {
+      res.status(400).json({ error: { code: "VALIDATION", message: "file required" } });
+      return;
+    }
+    if (req.file.mimetype !== "application/pdf") {
+      res.status(415).json({ error: { code: "UNSUPPORTED_MEDIA", message: "PDF only" } });
+      return;
+    }
+    try {
+      const out = await impressions.startFromLinkedInPdf(userId(req), {
+        buffer: req.file.buffer,
+        originalname: req.file.originalname,
+        mimetype: req.file.mimetype,
+      });
+      res.status(202).json(out);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "validation failed";
+      if (message.startsWith("VALIDATION:") || message.startsWith("UNPROCESSABLE_CONTENT:")) {
+        res.status(400).json({
+          error: {
+            code: message.startsWith("UNPROCESSABLE_CONTENT:")
+              ? "UNPROCESSABLE_CONTENT"
+              : "VALIDATION",
+            message: message.replace(/^(VALIDATION|UNPROCESSABLE_CONTENT):\s*/, ""),
+          },
         });
         return;
       }
@@ -127,7 +160,37 @@ export function createRoutes(container: Container): Router {
       });
       return;
     }
-    res.json(analyzer.toContentVersionResponse(version));
+    const response = analyzer.toContentVersionResponse(version);
+    if (version.structuredInstagramPost) {
+      const files = await contents.resolveSourceFiles(version);
+      response.mediaUrls = files.map(
+        (_, index) => `/v1/content-versions/${version.id}/media/${index}`,
+      );
+    }
+    res.json(response);
+  });
+
+  router.get("/v1/content-versions/:id/media/:index", async (req, res) => {
+    const version = await contents.getVersion(req.params.id, userId(req));
+    if (!version) {
+      res.status(404).json({ error: { code: "NOT_FOUND", message: "version not found" } });
+      return;
+    }
+    const files = await contents.resolveSourceFiles(version);
+    const index = Number(req.params.index);
+    if (!Number.isInteger(index) || index < 0 || index >= files.length) {
+      res.status(404).json({ error: { code: "NOT_FOUND", message: "media not found" } });
+      return;
+    }
+    const file = files[index]!;
+    try {
+      const body = await storage.getObject(file.storageKey);
+      res.setHeader("Content-Type", file.mimeType || "application/octet-stream");
+      res.setHeader("Cache-Control", "private, max-age=3600");
+      res.send(body);
+    } catch {
+      res.status(404).json({ error: { code: "NOT_FOUND", message: "media not found" } });
+    }
   });
 
   router.get("/v1/analyses/:id/persona-results", async (req, res) => {

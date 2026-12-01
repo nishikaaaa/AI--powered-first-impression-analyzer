@@ -20,12 +20,12 @@ export const instagramAnalyzer: ContentAnalyzerModule = {
   specs: {
     structure: {
       specId: "structure/instagram",
-      version: 1,
+      version: 2,
       file: "structure/instagram.v1.md",
     },
     aggregate: {
       specId: "aggregate/instagram",
-      version: 1,
+      version: 2,
       file: "aggregate.instagram.system.md",
     },
     rewrite: {
@@ -82,6 +82,12 @@ export const instagramAnalyzer: ContentAnalyzerModule = {
     return input.structuredInstagramPost;
   },
   toContentVersionResponse(version: ContentVersion) {
+    const files =
+      version.sourceFiles?.length
+        ? version.sourceFiles
+        : version.sourceFile
+          ? [version.sourceFile]
+          : [];
     return {
       contentVersionId: version.id,
       contentId: version.contentId,
@@ -90,6 +96,7 @@ export const instagramAnalyzer: ContentAnalyzerModule = {
       structureSpecId: version.structureSpecId,
       structureSpecVersion: version.structureSpecVersion,
       structuredInstagramPost: version.structuredInstagramPost,
+      mediaUrls: files.map((_, index) => `/v1/content-versions/${version.id}/media/${index}`),
     };
   },
   async runStructure({ ai, storage, version }): Promise<StructureRunOutput> {
